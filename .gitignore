@@ -1,2 +1,21 @@
-# Virtual environment
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
 .venv/
+venv/
+env/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Generated cleaned dataset
+data/cleaned_hour.csv
+
+# Other
+*.log
+.DS_Store
+Thumbs.db
