@@ -1,87 +1,127 @@
+
 """
-Linear Regression Module
+Model Evaluation Module
 
-Method:
-Multiple Linear Regression
+Calculates:
+1. MAE
+2. MSE
+3. RMSE
+4. R-squared
+5. MAPE
 
-Numerical Method:
-Gaussian Elimination with Partial Pivoting
+Also compares both models.
 """
 
 import numpy as np
-
-from .numerical_utils import (
-    Standardizer,
-    TargetStandardizer,
-    gaussian_elimination
-)
+import pandas as pd
 
 
-class LinearRegressionNM:
+def regression_metrics(actual, predicted):
 
-    def __init__(self, ridge=1e-6):
+    actual = np.asarray(actual, dtype=float)
 
-        self.ridge = ridge
+    predicted = np.asarray(predicted, dtype=float)
 
-    def fit(self, X, y):
+    errors = actual - predicted
 
-        X = np.asarray(X, dtype=float)
+    # Mean Absolute Error
+    mae = np.mean(
+        np.abs(errors)
+    )
 
-        y = np.asarray(y, dtype=float).reshape(-1)
+    # Mean Squared Error
+    mse = np.mean(
+        errors ** 2
+    )
 
-        # Standardize input features
-        self.x_scaler = Standardizer()
+    # Root Mean Squared Error
+    rmse = np.sqrt(mse)
 
-        X_scaled = self.x_scaler.fit_transform(X)
+    # R-squared
+    ss_res = np.sum(
+        errors ** 2
+    )
 
-        # Standardize target
-        self.y_scaler = TargetStandardizer()
+    ss_total = np.sum(
+        (actual - np.mean(actual)) ** 2
+    )
 
-        y_scaled = self.y_scaler.fit_transform(y)
+    r2 = (
+        1 - ss_res / ss_total
+        if ss_total != 0
+        else np.nan
+    )
 
-        # Add intercept column
-        design_matrix = np.column_stack([
-            np.ones(len(X_scaled)),
-            X_scaled
-        ])
+    # Mean Absolute Percentage Error
+    nonzero = np.abs(actual) > 1e-9
 
-        # Construct normal equations
-        A = design_matrix.T @ design_matrix
+    if np.any(nonzero):
 
-        b = design_matrix.T @ y_scaled
+        mape = np.mean(
+            np.abs(
+                errors[nonzero] / actual[nonzero]
+            )
+        ) * 100
 
-        # Small ridge penalty for numerical stability
-        penalty = np.eye(A.shape[0]) * self.ridge
+    else:
 
-        # Do not penalize intercept
-        penalty[0, 0] = 0.0
+        mape = np.nan
 
-        A = A + penalty
+    return {
+        "MAE": float(mae),
+        "MSE": float(mse),
+        "RMSE": float(rmse),
+        "R²": float(r2),
+        "MAPE (%)": float(mape)
+    }
 
-        # Solve using our own Gaussian Elimination
-        self.coefficients = gaussian_elimination(
-            A,
-            b
+
+def comparison_table(y_true, predictions):
+
+    results = []
+
+    for model_name, y_pred in predictions.items():
+
+        metrics = regression_metrics(
+            y_true,
+            y_pred
         )
 
-        return self
+        results.append({
+            "Model": model_name,
+            **metrics
+        })
 
-    def predict(self, X):
+    return pd.DataFrame(
+        results
+    ).set_index("Model")
 
-        X_scaled = self.x_scaler.transform(X)
 
-        design_matrix = np.column_stack([
-            np.ones(len(X_scaled)),
-            X_scaled
-        ])
+def determine_better_model(metrics):
 
-        predictions_scaled = (
-            design_matrix @ self.coefficients
+    # Lowest RMSE is our primary selection criterion.
+    ordered = metrics.sort_values(
+        ["RMSE", "MAE"]
+    )
+
+    if len(ordered) < 2:
+
+        return str(ordered.index[0])
+
+    first = ordered.iloc[0]
+
+    second = ordered.iloc[1]
+
+    if np.isclose(
+        first["RMSE"],
+        second["RMSE"],
+        rtol=1e-5,
+        atol=1e-5
+    ):
+
+        return (
+            "Tie: test RMSE values are very similar. "
+            f"{ordered.index[0]} has slightly lower MAE."
         )
 
-        # Convert predictions to original scale
-        predictions = self.y_scaler.inverse_transform(
-            predictions_scaled
-        )
-
-        return predictions
+    return str(ordered.index[0])

@@ -1,81 +1,128 @@
 import pandas as pd
+import numpy as np
+from pathlib import Path
 
 
-#Loading the dataset
-def load_data():
-    df = pd.read_csv("data/hour.csv")
+#Target variable
+TARGET = "cnt"
 
-    #to convert date column to datetime
-    df["dteday"] = pd.to_datetime(df["dteday"])
 
-    #to sort observations chronologically
-    df = df.sort_values(["dteday", "hr"]).reset_index(drop=True)
+#Features used by both models
+FEATURES = [
+    "lag_1",
+    "lag_24",
+    "temp",
+    "hum",
+    "windspeed",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos",
+    "holiday",
+    "workingday",
+    "weather"
+]
 
-    df["timestamp"] = df["dteday"] + pd.to_timedelta(df["hr"], unit="h")
+
+def load_and_prepare(path):
+
+    #Load original dataset
+    df = pd.read_csv(path)
+
+    #Check required columns
+    required = [
+        "dteday", "hr", "cnt", "temp", "hum",
+        "windspeed", "weekday", "holiday",
+        "workingday", "weathersit"
+    ]
+
+    missing = set(required) - set(df.columns)
+
+    if missing:
+        raise ValueError(f"Missing columns: {missing}")
+
+    #Combine date and hour
+    df["datetime"] = (
+        pd.to_datetime(df["dteday"]) +
+        pd.to_timedelta(df["hr"], unit="h")
+    )
+
+    #Sort chronologically
+    df = df.sort_values("datetime")
+
+    #Remove duplicate timestamps
+    df = df.drop_duplicates(
+        subset="datetime"
+    ).reset_index(drop=True)
+
+    #Cyclical encoding of hour
+    df["hour_sin"] = np.sin(
+        2 * np.pi * df["hr"] / 24
+    )
+
+    df["hour_cos"] = np.cos(
+        2 * np.pi * df["hr"] / 24
+    )
+
+    #Cyclical encoding of weekday
+    df["weekday_sin"] = np.sin(
+        2 * np.pi * df["weekday"] / 7
+    )
+
+    df["weekday_cos"] = np.cos(
+        2 * np.pi * df["weekday"] / 7
+    )
+
+    #Time-series lag features
+    #Previous hour's rental count
+    df["lag_1"] = df["cnt"].shift(1)
+
+    #Rental count 24 hours earlier
+    df["lag_24"] = df["cnt"].shift(24)
+
+    #Weather feature
+    df["weather"] = df["weathersit"]
+
+    #Remove rows with missing lag values
+    df = df.dropna(
+        subset=FEATURES + [TARGET]
+    ).reset_index(drop=True)
+
+    #Remove unexpected infinite values
+    df[FEATURES + [TARGET]] = (
+        df[FEATURES + [TARGET]]
+        .replace([np.inf, -np.inf], np.nan)
+    )
+
+    df = df.dropna(
+        subset=FEATURES + [TARGET]
+    ).reset_index(drop=True)
 
     return df
 
 
-#Preparing features and target
-def prepare_data(df):
+def chronological_split(df, train_fraction=0.80):
 
-    #to create historical demand features
-    count_by_time = df.set_index("timestamp")["cnt"]
+    #Do not shuffle time-series observations
+    if not 0.5 <= train_fraction < 1:
+        raise ValueError("Invalid train fraction.")
 
-    df["lag_1"] = (df["timestamp"] - pd.Timedelta(hours=1)).map(count_by_time)
-    df["lag_24"] = (df["timestamp"] - pd.Timedelta(hours=24)).map(count_by_time)
-    df["lag_168"] = (df["timestamp"] - pd.Timedelta(hours=168)).map(count_by_time)
+    split_index = int(
+        len(df) * train_fraction
+    )
 
-    #to remove rows without historical values
-    df = df.dropna(subset=["lag_1", "lag_24", "lag_168"]).reset_index(drop=True)
+    train = df.iloc[:split_index].copy()
 
-    #Linear features
-    linear_features = [
-        "lag_1",
-        "lag_24",
-        "lag_168",
-        "temp",
-        "atemp",
-        "hum",
-        "windspeed",
-        "workingday",
-        "holiday",
-    ]
+    test = df.iloc[split_index:].copy()
 
-    #Nonlinear features
-    nonlinear_features = linear_features + [
-        "hr",
-        "weekday",
-        "mnth",
-        "season",
-        "weathersit",
-        "yr",
-    ]
-
-    #Target (casual and registered are excluded because they add up to cnt)
-    target = "cnt"
-
-    #to keep only the columns needed downstream
-    columns_to_keep = ["timestamp"] + nonlinear_features + [target]
-    df = df[columns_to_keep]
-
-    return df, linear_features, nonlinear_features, target
-
-
-#Chronological train/test split (no shuffling, to avoid leaking future data)
-def split_data(df, test_size=0.2):
-    split_index = int(len(df) * (1 - test_size))
-    train = df.iloc[:split_index].reset_index(drop=True)
-    test = df.iloc[split_index:].reset_index(drop=True)
     return train, test
 
 
-if __name__ == "__main__":
-    df = load_data()
-    df, linear_features, nonlinear_features, target = prepare_data(df)
+def save_cleaned_data(df, path):
 
-    df.to_csv("data/processed_data.csv", index=False)
+    Path(path).parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
-    train, test = split_data(df)
-    print("Saved data/processed_data.csv")
-    print("Total rows:", len(df), "| Train:", len(train), "| Test:", len(test))
+    df.to_csv(path, index=False)
