@@ -259,6 +259,7 @@ def parameter_dataframe(model_name, model):
             "Intercept",
             "Lag 1 coefficient",
             "Lag 24 coefficient",
+            "Temperature coefficient",
             "Exponential amplitude",
             "Temperature exponential rate",
         ]
@@ -309,15 +310,6 @@ st.write(
     "Select a date and hour, then enter the weather conditions."
 )
 
-available_dates = pd.to_datetime(df["datetime"]).dt.date
-
-selected_date = st.date_input(
-    "Date",
-    value=max(available_dates),
-    min_value=min(available_dates),
-    max_value=max(available_dates),
-)
-
 selected_hour = st.selectbox(
     "Hour",
     options=list(range(24)),
@@ -325,10 +317,9 @@ selected_hour = st.selectbox(
     format_func=lambda x: f"{x:02d}:00",
 )
 
-selected_datetime = (
-    pd.Timestamp(selected_date)
-    + pd.Timedelta(hours=selected_hour)
-)
+selected_datetime = pd.Timestamp(
+    df["datetime"].max().date()
+) + pd.Timedelta(hours=selected_hour)
 
 historical_row = df.loc[
     df["datetime"] == selected_datetime

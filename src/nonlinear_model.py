@@ -55,18 +55,22 @@ class GaussNewtonRegression:
 
         remaining_features = X[:, 3:]
 
+        # Linear component: intercept, lags, temperature, remaining features
         linear_part = (
             theta[0]
             + theta[1] * lag_1
             + theta[2] * lag_24
-            + remaining_features @ theta[5:]
+            + theta[3] * temp
+            + remaining_features @ theta[6:]
         )
 
-        # Exponential nonlinear component
+        # Genuinely nonlinear exponential component on temperature.
+        # rate * temp spans a clearly nonlinear range so exp() adds real
+        # curvature beyond a plain linear term.
         exponential_part = (
-            theta[3] *
+            theta[4] *
             np.exp(
-                np.clip(theta[4] * temp, -20, 20)
+                np.clip(theta[5] * temp, -20, 20)
             )
         )
 
@@ -134,11 +138,12 @@ class GaussNewtonRegression:
         y_scaled = self.y_scaler.fit_transform(y)
 
         # Initialize parameters
-        # [intercept, lag1, lag24, amplitude,
-        #  exponential rate, remaining coefficients]
+        # [intercept, lag1, lag24, temp_coeff,
+        #  exponential amplitude, exponential rate,
+        #  remaining coefficients]
 
         theta = np.zeros(
-            5 + X_scaled.shape[1] - 3
+            6 + X_scaled.shape[1] - 3
         )
 
         theta[0] = np.mean(y_scaled)
@@ -147,9 +152,11 @@ class GaussNewtonRegression:
 
         theta[2] = 0.35
 
-        theta[3] = 0.15
+        theta[3] = 0.0
 
         theta[4] = 0.10
+
+        theta[5] = 1.0
 
         damping = self.initial_damping
 
